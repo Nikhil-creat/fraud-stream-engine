@@ -1,0 +1,3 @@
+scrape_configs:
+- job_name: fraud
+  static_configs: [{targets: ["app:8000"]}]

@@ -4,3 +4,8 @@ httpx
 onnxruntime
 numpy
 pytest
+aiokafka
+asyncpg
+redis
+scikit-learn
+prometheus-client

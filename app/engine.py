@@ -1,5 +1,6 @@
 import math, os, statistics, uuid
 from collections import defaultdict, deque
+from .anomaly import unusual
 
 history = defaultdict(lambda: deque(maxlen=64))
 devices = defaultdict(set)
@@ -42,6 +43,7 @@ def score(tx):
         if d > 500 and d / hours > 900: rules.append(("IMPOSSIBLE_TRAVEL", 75))
     if sum(e["amount"] <= 2 for e in list(h)[-8:]) >= 5: rules.append(("CARD_TESTING", 70))
     if tx["new_device"] and tx["amount"] > 1000: rules.append(("NEW_DEVICE_HIGH_VALUE", 65))
+    if h and unusual(tx["amount"], tx["ts"] - h[-1]["ts"]): rules.append(("ANOMALY", 30))
     devices[tx["device"]].add(tx["account"])
     if len(devices[tx["device"]]) >= 4: rules.append(("SHARED_DEVICE_RING", 75))
     h.append(tx)

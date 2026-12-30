@@ -1,11 +1,18 @@
-import random, time, uuid
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+import os, random, time, uuid, secrets
+from typing import Literal
+from fastapi import Depends, Header, Response, FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from . import engine, agent
+from prometheus_client import Counter, generate_latest, CONTENT_TYPE_LATEST
+from . import engine, agent, infra
 
-app = FastAPI(title="Fraud Stream Engine")
 alerts, clients = {}, set()
+EVENTS, ALERTS = Counter("fraud_events_total", "Transactions"), Counter("fraud_alerts_total", "Alerts", ["severity"])
+def lifespan(_): return infra.start(lambda d: ingest(Tx(**d)), alerts)
+app = FastAPI(title="Fraud Stream Engine", lifespan=lifespan)
+def auth(x_api_key: str = Header("")):
+    key = os.getenv("API_KEY")
+    if key and not secrets.compare_digest(x_api_key.encode(), key.encode()): raise HTTPException(401, "Bad API key")
 stats = {"events": 0, "alerts": 0, "blocked": 0.0}
 
 class Tx(BaseModel):
@@ -19,10 +26,13 @@ class Tx(BaseModel):
     ts: float = Field(default_factory=time.time)
 
 async def ingest(tx: Tx):
-    stats["events"] += 1
+    if await infra.duplicate(tx.id): return None
+    stats["events"] += 1; EVENTS.inc()
     a = engine.score(tx.model_dump())
     if a:
-        alerts[a["id"]] = a
+        a["status"] = "OPEN"
+        alerts[a["id"]] = a; ALERTS.labels(a["severity"]).inc()
+        await infra.save(a)
         stats["alerts"] += 1
         if a["risk"] >= 60: stats["blocked"] += a["amount"]
         for ws in list(clients):
@@ -30,10 +40,10 @@ async def ingest(tx: Tx):
             except Exception: clients.discard(ws)
     return a
 
-@app.post("/api/transactions")
+@app.post("/api/transactions", dependencies=[Depends(auth)])
 async def transaction(tx: Tx): return {"alert": await ingest(tx)}
 
-@app.post("/api/simulate/{kind}")
+@app.post("/api/simulate/{kind}", dependencies=[Depends(auth)])
 async def simulate(kind: str):
     acct, dev, now = f"ACCT-{random.randint(10000,99999)}", uuid.uuid4().hex[:8], time.time()
     base = dict(account=acct, device=dev)
@@ -53,10 +63,13 @@ def feed(): return list(alerts.values())[-50:]
 @app.get("/api/stats")
 def get_stats(): return stats
 
-@app.post("/api/alerts/{aid}/investigate")
+@app.post("/api/alerts/{aid}/investigate", dependencies=[Depends(auth)])
 async def investigate(aid: str):
     if aid not in alerts: raise HTTPException(404, "Alert not found")
-    return await agent.investigate(alerts[aid])
+    a = alerts[aid]
+    past = [{"rules": x["rules"], "verdict": x["status"]} for x in alerts.values()
+            if x["id"] != aid and x["status"] != "OPEN" and set(x["rules"]) & set(a["rules"])]
+    return await agent.investigate({**a, "past_cases": past[-3:]})
 
 @app.websocket("/ws/alerts")
 async def ws_alerts(ws: WebSocket):
@@ -64,5 +77,15 @@ async def ws_alerts(ws: WebSocket):
     try:
         while True: await ws.receive_text()
     except WebSocketDisconnect: clients.discard(ws)
+
+@app.patch("/api/alerts/{aid}", dependencies=[Depends(auth)])
+async def review(aid: str, status: Literal["CONFIRMED_FRAUD", "FALSE_POSITIVE"]):
+    if aid not in alerts: raise HTTPException(404, "Alert not found")
+    alerts[aid]["status"] = status
+    await infra.set_status(aid, status)
+    return alerts[aid]
+
+@app.get("/metrics")
+def metrics(): return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 app.mount("/", StaticFiles(directory="static", html=True), name="static")
