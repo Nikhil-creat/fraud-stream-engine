@@ -1,0 +1,6 @@
+fastapi
+uvicorn[standard]
+httpx
+onnxruntime
+numpy
+pytest
