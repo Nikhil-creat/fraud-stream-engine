@@ -95,6 +95,21 @@ async def review(aid: str, status: Literal["CONFIRMED_FRAUD", "FALSE_POSITIVE"])
     await infra.set_status(aid, status)
     return alerts[aid]
 
+class Question(BaseModel):
+    question: str = Field(min_length=2, max_length=300)
+
+@app.post("/api/copilot", dependencies=[Depends(auth)])
+async def copilot(q: Question):
+    docs = agent.retrieve(q.question.upper().replace(" ", "_").split("_"))
+    recent = list(alerts.values())[-10:]
+    try:
+        out = await agent.llm(f"You are a fraud operations copilot. Answer briefly using only this data. "
+                              f"Policies: {docs} Recent alerts: {recent} Question: {q.question}")
+    except Exception:
+        out = None
+    return {"answer": out or f"(No AI model connected) Closest policy: {docs[0]['text'] if docs else 'none'} "
+                             f"Alerts on record: {len(alerts)}."}
+
 @app.get("/health")
 async def health(): store.db.execute("SELECT 1"); return {"status": "ok"}
 

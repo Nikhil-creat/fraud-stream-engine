@@ -9,3 +9,7 @@ def test_pages():
     assert c.get("/nope").status_code == 404 and "Page not found" in c.get("/nope").text
 def test_attack_raises_alert():
     c.post("/api/simulate/takeover"); assert c.get("/api/alerts").json()
+
+def test_copilot_and_assets():
+    assert c.post("/api/copilot", json={"question": "card testing"}).json()["answer"]
+    assert c.get("/static/fx.js").status_code == 200
