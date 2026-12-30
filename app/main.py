@@ -4,14 +4,17 @@ from fastapi import Depends, Header, Response, FastAPI, WebSocket, WebSocketDisc
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from prometheus_client import Counter, generate_latest, CONTENT_TYPE_LATEST
-from . import engine, agent, infra, site
+from . import engine, agent, infra, site, store, hardening
 from fastapi.exception_handlers import http_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 alerts, clients = {}, set()
 EVENTS, ALERTS = Counter("fraud_events_total", "Transactions"), Counter("fraud_alerts_total", "Alerts", ["severity"])
-def lifespan(_): return infra.start(lambda d: ingest(Tx(**d)), alerts)
+def lifespan(_):
+    store.restore(alerts, stats)
+    return infra.start(lambda d: ingest(Tx(**d)), alerts)
 app = FastAPI(title="Fraud Stream Engine", lifespan=lifespan)
+app.middleware("http")(hardening.middleware)
 def auth(x_api_key: str = Header("")):
     key = os.getenv("API_KEY")
     if key and not secrets.compare_digest(x_api_key.encode(), key.encode()): raise HTTPException(401, "Bad API key")
@@ -19,9 +22,9 @@ stats = {"events": 0, "alerts": 0, "blocked": 0.0}
 
 class Tx(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    account: str
+    account: str = Field(max_length=64, pattern=r"^[\w-]+$")
     amount: float = Field(gt=0)
-    device: str
+    device: str = Field(max_length=64, pattern=r"^[\w-]+$")
     new_device: bool = False
     lat: float = Field(17.6, ge=-90, le=90)
     lon: float = Field(79.7, ge=-180, le=180)
@@ -29,11 +32,13 @@ class Tx(BaseModel):
 
 async def ingest(tx: Tx):
     if await infra.duplicate(tx.id): return None
+    if not store.add_tx(tx.model_dump()): return None
     stats["events"] += 1; EVENTS.inc()
     a = engine.score(tx.model_dump())
     if a:
         a["status"] = "OPEN"
         alerts[a["id"]] = a; ALERTS.labels(a["severity"]).inc()
+        store.save_alert(a)
         await infra.save(a)
         stats["alerts"] += 1
         if a["risk"] >= 60: stats["blocked"] += a["amount"]
@@ -71,7 +76,9 @@ async def investigate(aid: str):
     a = alerts[aid]
     past = [{"rules": x["rules"], "verdict": x["status"]} for x in alerts.values()
             if x["id"] != aid and x["status"] != "OPEN" and set(x["rules"]) & set(a["rules"])]
-    return await agent.investigate({**a, "past_cases": past[-3:]})
+    result = await agent.investigate({**a, "past_cases": past[-3:]})
+    store.audit("investigate", aid, result["source"])
+    return result
 
 @app.websocket("/ws/alerts")
 async def ws_alerts(ws: WebSocket):
@@ -84,8 +91,15 @@ async def ws_alerts(ws: WebSocket):
 async def review(aid: str, status: Literal["CONFIRMED_FRAUD", "FALSE_POSITIVE"]):
     if aid not in alerts: raise HTTPException(404, "Alert not found")
     alerts[aid]["status"] = status
+    store.save_alert(alerts[aid]); store.audit("review", aid, status)
     await infra.set_status(aid, status)
     return alerts[aid]
+
+@app.get("/health")
+async def health(): store.db.execute("SELECT 1"); return {"status": "ok"}
+
+@app.get("/api/audit", dependencies=[Depends(auth)])
+async def audit_log(): return store.recent_audit()
 
 @app.get("/metrics")
 def metrics(): return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
