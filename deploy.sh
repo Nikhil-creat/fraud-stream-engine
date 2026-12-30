@@ -23,3 +23,6 @@ if [ -n "$DOMAIN" ]; then
   sudo docker run -d --name caddy --restart unless-stopped --network host -v caddy_data:/data caddy caddy reverse-proxy --from "$DOMAIN" --to localhost:8000
 fi
 echo "Live at $URL  (your key: grep API_KEY .env)"
+if command -v crontab >/dev/null; then
+  { crontab -l 2>/dev/null | grep -v backup.sh || true; echo "0 2 * * * bash $PWD/backup.sh"; } | crontab -
+fi

@@ -3,6 +3,7 @@ from fastapi import APIRouter, Cookie, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from typing import Literal
 from .store import db
+from .agent import llm
 
 db.executescript("""
 CREATE TABLE IF NOT EXISTS shop(id INTEGER PRIMARY KEY, email TEXT UNIQUE, name TEXT, salt TEXT, pw TEXT, apikey TEXT);
@@ -113,3 +114,35 @@ async def erase(response: Response, sid: str = Cookie("")):
         db.execute(sql, (shop,))
     response.delete_cookie("sid")
     return {"ok": True}
+
+class Bulk(BaseModel):
+    orders: list[Order] = Field(min_length=1, max_length=100)
+
+@router.post("/orders/bulk")
+async def bulk(b: Bulk, sid: str = Cookie(""), x_shop_key: str = Header("")):
+    return [await check(o, sid, x_shop_key) for o in b.orders]
+
+@router.get("/summary")
+async def summary(sid: str = Cookie("")):
+    r = db.execute("""SELECT COUNT(*), COALESCE(SUM(score>=60),0), COALESCE(SUM(outcome='RETURNED'),0),
+        COALESCE(SUM(CASE WHEN score>=60 AND outcome='PENDING' THEN amount END),0) FROM ord WHERE shop=?""", (current(sid),)).fetchone()
+    return dict(zip(("checked", "high_risk", "returned", "value_at_risk"), r))
+
+@router.post("/key")
+async def new_key(sid: str = Cookie("")):
+    shop, key = current(sid), "fse_" + secrets.token_urlsafe(24)
+    db.execute("UPDATE shop SET apikey=? WHERE id=?", (sha(key), shop))
+    return {"api_key": key}
+
+class Ask(BaseModel):
+    question: str = Field(min_length=2, max_length=300)
+
+@router.post("/copilot")
+async def copilot(a: Ask, sid: str = Cookie("")):
+    rows = db.execute("SELECT ref,amount,score,reasons,outcome FROM ord WHERE shop=? ORDER BY ts DESC LIMIT 20", (current(sid),)).fetchall()
+    try:
+        out = await llm("You advise a small online shop on cash-on-delivery risk. Plain text, under 100 words. "
+                        f"Use only these orders (ref, amount, score, reasons, outcome): {rows}. Question: {a.question}")
+    except Exception:
+        out = None
+    return {"answer": out or "The AI model is unavailable. Call customers on orders scoring 60 or more before shipping."}

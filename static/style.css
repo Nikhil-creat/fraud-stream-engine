@@ -23,3 +23,5 @@ meter{width:100%;height:16px}
 footer{color:var(--mute);text-align:center;font-size:.8rem;border-top:1px solid var(--line)}:focus-visible{outline:2px solid var(--gold)}img{max-width:100%;height:auto}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 label{display:block;font-size:.8rem;color:var(--mute)}header nav{max-width:100%}[hidden]{display:none!important}
+html{background:var(--bg)}body{min-height:100vh;display:flex;flex-direction:column;background-color:var(--bg);background-repeat:no-repeat}body>main{flex:1;width:100%}header,footer{width:100%}header nav{flex-wrap:wrap;overflow:visible;row-gap:4px}
+.badges{display:flex;flex-wrap:wrap;gap:8px;padding:0;list-style:none}.badges li{border:1px solid var(--gold);border-radius:99px;padding:6px 13px;font-size:.82rem}
