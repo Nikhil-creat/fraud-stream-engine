@@ -4,7 +4,9 @@ from fastapi import Depends, Header, Response, FastAPI, WebSocket, WebSocketDisc
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from prometheus_client import Counter, generate_latest, CONTENT_TYPE_LATEST
-from . import engine, agent, infra
+from . import engine, agent, infra, site
+from fastapi.exception_handlers import http_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 alerts, clients = {}, set()
 EVENTS, ALERTS = Counter("fraud_events_total", "Transactions"), Counter("fraud_alerts_total", "Alerts", ["severity"])
@@ -88,4 +90,10 @@ async def review(aid: str, status: Literal["CONFIRMED_FRAUD", "FALSE_POSITIVE"])
 @app.get("/metrics")
 def metrics(): return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
-app.mount("/", StaticFiles(directory="static", html=True), name="static")
+app.include_router(site.router)
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+@app.exception_handler(StarletteHTTPException)
+async def errors(request, exc):
+    if exc.status_code == 404 and not request.url.path.startswith("/api/"): return site.not_found()
+    return await http_exception_handler(request, exc)
