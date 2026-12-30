@@ -15,6 +15,8 @@ def lifespan(_):
     return infra.start(lambda d: ingest(Tx(**d)), alerts)
 app = FastAPI(title="Fraud Stream Engine", lifespan=lifespan)
 app.middleware("http")(hardening.middleware)
+def public(x_api_key: str = Header("")):
+    if os.getenv("PUBLIC_DEMO", "true") != "true": auth(x_api_key)
 def auth(x_api_key: str = Header("")):
     key = os.getenv("API_KEY")
     if key and not secrets.compare_digest(x_api_key.encode(), key.encode()): raise HTTPException(401, "Bad API key")
@@ -50,7 +52,7 @@ async def ingest(tx: Tx):
 @app.post("/api/transactions", dependencies=[Depends(auth)])
 async def transaction(tx: Tx): return {"alert": await ingest(tx)}
 
-@app.post("/api/simulate/{kind}", dependencies=[Depends(auth)])
+@app.post("/api/simulate/{kind}", dependencies=[Depends(public)])
 async def simulate(kind: str):
     acct, dev, now = f"ACCT-{random.randint(10000,99999)}", uuid.uuid4().hex[:8], time.time()
     base = dict(account=acct, device=dev)
@@ -70,7 +72,7 @@ def feed(): return list(alerts.values())[-50:]
 @app.get("/api/stats")
 def get_stats(): return stats
 
-@app.post("/api/alerts/{aid}/investigate", dependencies=[Depends(auth)])
+@app.post("/api/alerts/{aid}/investigate", dependencies=[Depends(public)])
 async def investigate(aid: str):
     if aid not in alerts: raise HTTPException(404, "Alert not found")
     a = alerts[aid]
@@ -98,7 +100,7 @@ async def review(aid: str, status: Literal["CONFIRMED_FRAUD", "FALSE_POSITIVE"])
 class Question(BaseModel):
     question: str = Field(min_length=2, max_length=300)
 
-@app.post("/api/copilot", dependencies=[Depends(auth)])
+@app.post("/api/copilot", dependencies=[Depends(public)])
 async def copilot(q: Question):
     docs = agent.retrieve(q.question.upper().replace(" ", "_").split("_"))
     recent = list(alerts.values())[-10:]

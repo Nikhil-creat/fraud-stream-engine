@@ -14,3 +14,8 @@ def test_saved_and_not_duplicated():
 def test_key_required(monkeypatch):
     monkeypatch.setenv("API_KEY", "secret")
     assert c.post("/api/simulate/takeover").status_code == 401
+
+def test_public_demo_needs_no_key(monkeypatch):
+    monkeypatch.setenv("API_KEY", "secret"); monkeypatch.setenv("PUBLIC_DEMO", "true")
+    assert c.post("/api/simulate/takeover").status_code == 200
+    assert c.post("/api/transactions", json={"account": "A", "amount": 1, "device": "d"}).status_code == 401

@@ -12,6 +12,11 @@ async def middleware(request, call_next):
         while q and now - q[0] > 60: q.popleft()
         if len(q) >= int(os.getenv("RATE_LIMIT", "60")):
             return JSONResponse({"detail": "Too many requests"}, 429, {"Retry-After": "60"})
+        if request.url.path.endswith(("/copilot", "/investigate")):
+            ai = hits["ai"]
+            while ai and now - ai[0] > 60: ai.popleft()
+            if len(ai) >= 12: return JSONResponse({"detail": "AI limit reached"}, 429, {"Retry-After": "60"})
+            ai.append(now)
         q.append(now)
     r = await call_next(request)
     r.headers["X-Content-Type-Options"] = "nosniff"
