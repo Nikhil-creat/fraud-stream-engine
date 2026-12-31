@@ -6,3 +6,16 @@ $$('[data-copy]').forEach(b=>b.onclick=async()=>{await navigator.clipboard.write
 const run=document.getElementById('run');
 if(run)run.onclick=async()=>{const out=document.getElementById('out');try{const r=await fetch('/api/shop/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(JSON.parse(document.getElementById('body').value))});
  out.textContent=r.status===401?'Sign in on the For shops page first.':JSON.stringify(await r.json(),null,2)}catch{out.textContent='That is not valid JSON.'}};
+const G=id=>document.getElementById(id);
+const post=async(u,b)=>{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}),d=await r.json();return r.ok?d.answer||'Done.':r.status===429?'Too many requests. Wait a minute.':typeof d.detail==='string'?d.detail:'Check the fields.'};
+const bind=(id,fn)=>{if(G(id))G(id).onclick=fn};
+bind('helpopen',()=>G('help').showModal());bind('helpclose',()=>G('help').close());
+bind('helpask',async()=>{G('helpout').textContent='Thinking…';G('helpout').textContent=(await post('/api/help/copilot',{question:G('helpq').value})).replace(/\*\*/g,'')});
+bind('brief',async()=>{G('briefout').textContent='Writing…';G('briefout').textContent=(await post('/api/brief/copilot',{})).replace(/\*\*/g,'')});
+bind('draft',async()=>{G('drafted').textContent='Writing…';const t=await post('/api/shop/message/copilot',{ref:G('ref').value,amount:Number(G('amount').value),language:G('lang').value});G('drafted').textContent=t;
+ const p=G('phone').value.replace(/\D/g,'').slice(-10);if(p.length===10){G('wa').hidden=false;G('wa').href='https://wa.me/91'+p+'?text='+encodeURIComponent(t)}});
+bind('changepw',async()=>{G('pwout').textContent=await post('/api/shop/password',{current:G('oldpw').value,new:G('newpw').value})});
+if(G('health'))fetch('/health').then(r=>G('health').textContent=r.ok?'● All systems running':'● Service issue').catch(()=>G('health').textContent='● Offline');
+bind('agentask',async()=>{const out=G('agentout');out.textContent='Agent is working…';const r=await fetch('/api/agent/copilot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:G('agentq').value})});
+ if(!r.ok){out.textContent=r.status===429?'Too many requests. Wait a minute.':'Type a longer question.';return}const d=await r.json();
+ out.textContent=`Steps: ${d.steps.join(' → ')||'answered directly'}\n\n${d.answer.replace(/\*\*/g,'')}\n\nSources: ${d.sources.join(', ')||'none'}`});

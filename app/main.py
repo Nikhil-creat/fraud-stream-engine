@@ -4,7 +4,7 @@ from fastapi import Depends, Header, Response, FastAPI, WebSocket, WebSocketDisc
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from prometheus_client import Counter, generate_latest, CONTENT_TYPE_LATEST
-from . import engine, agent, infra, site, store, hardening, shop
+from . import engine, agent, infra, site, store, hardening, shop, assist, rag
 from fastapi.exception_handlers import http_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -122,6 +122,8 @@ async def audit_log(): return store.recent_audit()
 def metrics(): return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 app.include_router(shop.router)
+app.include_router(assist.router)
+app.include_router(rag.router)
 app.include_router(site.router)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
