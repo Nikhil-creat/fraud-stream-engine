@@ -35,3 +35,6 @@ pre.code{background:#03100c;border:1px solid var(--line);border-radius:12px;padd
 header{position:sticky;top:0;z-index:5;background:#07110fee;backdrop-filter:blur(14px)}footer{text-align:left}.foot{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:18px;margin-bottom:14px}.foot a{display:block;padding:2px 0}.foot b{display:block;color:var(--ivory)}#health{color:var(--jade)}
 #helpopen{position:fixed;right:14px;bottom:14px;z-index:6}select{width:100%;padding:11px;border-radius:12px;background:#0d1d18;color:var(--ivory);border:1px solid var(--line);margin:8px 0}
 #agentout{white-space:pre-wrap}
+header{flex-wrap:nowrap;padding:12px 16px}header strong{font-size:0}header strong::after{content:"◆ FSE";font-size:1.15rem}header nav{flex-wrap:nowrap;gap:12px}
+@media(min-width:640px){header strong{font-size:1.15rem}header strong::after{content:none}}
+footer{padding-bottom:96px}.foot{grid-template-columns:1.4fr 1fr 1fr;gap:12px;font-size:.82rem}@media(max-width:520px){.foot{grid-template-columns:1fr 1fr}.foot>div:first-child{grid-column:1/-1}}

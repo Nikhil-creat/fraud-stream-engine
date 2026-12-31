@@ -17,9 +17,6 @@ function show(a){const out=el('pre','The AI investigator is reading the evidence
   out.textContent=`Recommended: ${d.action.replaceAll('_',' ')}\nWritten by: ${d.source}\nPolicies: ${d.citations.join(', ')}\n\n${clean(d.report)}`})}
 function add(a){if(seen.has(a.id))return;seen.set(a.id,a);const b=el('button',`${a.severity} ${a.risk}  ${a.account}`,'al '+a.severity);b.append(el('small',a.rules.join(', ').replaceAll('_',' ').toLowerCase()+'. Tap to investigate.'));b.onclick=()=>show(a);$('feed').prepend(b);$('empty').hidden=true;charts()}
 async function stats(){const s=await(await fetch('/api/stats')).json();for(const k in s)$(k).textContent=Math.round(s[k]).toLocaleString('en-IN')}
-async function ask(text){const q=(text||$('q').value).trim();if(q.length<2)return;$('q').value='';const wait=el('p','Thinking…');$('chat').append(el('p','You: '+q),wait);
- const r=await api('/api/copilot',{method:'POST',body:JSON.stringify({question:q})});wait.textContent=r.ok?clean((await r.json()).answer):why(r.status);$('chat').scrollTop=$('chat').scrollHeight}
-for(const q of ['How should I handle card testing?','Summarise recent alerts','What is a mule ring?']){const b=el('button',q);b.onclick=()=>ask(q);$('chips').append(b)}
-$('send').onclick=()=>ask();$('q').onkeydown=e=>{if(e.key==='Enter')ask()};$('close').onclick=()=>$('drawer').close();
+$('close').onclick=()=>$('drawer').close();
 function connect(){const w=new WebSocket(location.origin.replace('http','ws')+'/ws/alerts');w.onmessage=e=>{add(JSON.parse(e.data));stats()};w.onclose=()=>setTimeout(connect,2000)}
 fetch('/api/alerts').then(r=>r.json()).then(a=>{a.forEach(add);charts()});stats();connect();
